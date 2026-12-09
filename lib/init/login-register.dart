@@ -108,7 +108,7 @@ class _LoginRegisterPageState extends State<LoginRegisterPage>
 
   Future<void> getUserId() async {
     GlobalUser.uid = FirebaseAuth.instance.currentUser!.uid;
-    GlobalUser.email = FirebaseAuth.instance.currentUser!.email!;
+    GlobalUser.email = FirebaseAuth.instance.currentUser!.email ?? "";
     FirebaseAuth.instance.currentUser!.updateProfile(displayName: "Member");
     gotoNext("register");
   }
@@ -187,7 +187,7 @@ class _LoginRegisterPageState extends State<LoginRegisterPage>
     if (!exists) {
       //if(FirebaseAuth.instance.currentUser!.displayName == "client" || FirebaseAuth.instance.currentUser!.displayName == "") {
       GlobalUser.uid = FirebaseAuth.instance.currentUser!.uid;
-      GlobalUser.email = FirebaseAuth.instance.currentUser!.email!;
+      GlobalUser.email = FirebaseAuth.instance.currentUser!.email ?? "";
       Connector.getUser();
     } else {
       FirebaseAuth.instance.signOut();

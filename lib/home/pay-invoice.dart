@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -65,10 +66,9 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
 
   @override
   void dispose() {
+    _pendingTimer?.cancel();
+    active = false;
     super.dispose();
-    setState(() {
-      active = false;
-    });
   }
 
 
@@ -108,6 +108,41 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
     );
   }
 
+
+  // --- Payment submission safety -------------------------------------------
+  // Success is confirmed by the payments listener (updateClient) and failures
+  // by a "chargeerror" log (updateData). If neither arrives, don't leave the
+  // member on "Processing" forever - that led to repeated payments.
+  Timer? _pendingTimer;
+
+  void _onPaymentSubmitted(dynamic _) {
+    _pendingTimer?.cancel();
+    _pendingTimer = Timer(const Duration(seconds: 20), () {
+      if (!mounted || !active) return;
+      setState(() {
+        active = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            "Payment submitted. It can take a minute to appear in Payments - please don't pay again."),
+        duration: Duration(seconds: 6),
+      ));
+      Navigator.pop(context);
+    });
+  }
+
+  void _onPaymentFailed(Object e) {
+    if (!mounted) return;
+    setState(() {
+      active = false;
+    });
+    var msg =
+        "We couldn't confirm the payment. Please check Payments before trying again.";
+    if (e is FirebaseFunctionsException && (e.message ?? "") != "") {
+      msg = e.message!;
+    }
+    showAlertError("Error processing payment", msg);
+  }
 
   updateClient() {
     if(this.mounted && active) {
@@ -554,6 +589,7 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
 
 
   executePayment() {
+    if (active) return; // prevent duplicate charges
     var stock = false;
     var ar = item.product.split(",");
     for(var a in ar) {
@@ -564,7 +600,7 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
       }
     }
     if(!stock) {
-      HttpsCallable callable = FirebaseFunctions.instance.httpsCallable('connectedPaymentV2');
+      final callable = _PaymentCall(_onPaymentSubmitted, _onPaymentFailed);
       var email = "noemail@ptmate.net";
       if(GlobalUser.email != "") {
           email = GlobalUser.email;
@@ -612,6 +648,7 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
 
 
   createCard() {
+    if (active) return; // prevent duplicate charges
     var stock = false;
     var ar = item.product.split(",");
     for(var a in ar) {
@@ -654,7 +691,7 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
               },
             );
           }
-          HttpsCallable callable = FirebaseFunctions.instance.httpsCallable('connectedPaymentV2');
+          final callable = _PaymentCall(_onPaymentSubmitted, _onPaymentFailed);
           callable.call(
             <String, dynamic>{
               "account": GlobalData.space.stripe,
@@ -682,7 +719,7 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
             },
           );
         } else if(GlobalData.space.customer == "" && GlobalData.space.billing[1] == "") {
-          HttpsCallable callable = FirebaseFunctions.instance.httpsCallable('connectedPaymentV2');
+          final callable = _PaymentCall(_onPaymentSubmitted, _onPaymentFailed);
           callable.call(
             <String, dynamic>{
               "account": GlobalData.space.stripe,
@@ -917,4 +954,17 @@ class _PayInvoicePageState extends State<PayInvoicePage> {
     Navigator.pop(context);
   }
 
+}
+/// Calls connectedPaymentV2 and reports the outcome instead of dropping it.
+class _PaymentCall {
+  final void Function(dynamic) onOk;
+  final void Function(Object) onErr;
+  _PaymentCall(this.onOk, this.onErr);
+
+  void call(Map<String, dynamic> data) {
+    FirebaseFunctions.instance
+        .httpsCallable('connectedPaymentV2')
+        .call(data)
+        .then(onOk, onError: (Object e) => onErr(e));
+  }
 }

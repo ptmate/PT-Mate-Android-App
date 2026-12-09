@@ -94,7 +94,7 @@ class _LoginLoginPageState extends State<LoginLoginPage>
               email: _field1.text, password: _field2.text)
           .then((value) async {
         GlobalUser.uid = FirebaseAuth.instance.currentUser!.uid;
-        GlobalUser.email = FirebaseAuth.instance.currentUser!.email!;
+        GlobalUser.email = FirebaseAuth.instance.currentUser!.email ?? "";
 
         // Cancel any old scheduled notifications (from another user / previous sessions)
         await NotificationService().cancelAllNotifications();
@@ -199,13 +199,13 @@ class _LoginLoginPageState extends State<LoginLoginPage>
     //if(FirebaseAuth.instance.currentUser!.displayName == "client" || FirebaseAuth.instance.currentUser!.displayName == "") {
     if (!exists) {
       GlobalUser.uid = FirebaseAuth.instance.currentUser!.uid;
-      GlobalUser.email = FirebaseAuth.instance.currentUser!.email!;
+      GlobalUser.email = FirebaseAuth.instance.currentUser!.email ?? "";
       Connector.getUser();
     } else {
       if (FirebaseAuth.instance.currentUser!.displayName == "client" ||
           FirebaseAuth.instance.currentUser!.displayName == "Client") {
         GlobalUser.uid = FirebaseAuth.instance.currentUser!.uid;
-        GlobalUser.email = FirebaseAuth.instance.currentUser!.email!;
+        GlobalUser.email = FirebaseAuth.instance.currentUser!.email ?? "";
         Connector.getUser();
       } else {
         FirebaseAuth.instance.signOut();
