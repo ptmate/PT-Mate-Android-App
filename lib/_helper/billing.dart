@@ -1,8 +1,149 @@
 import 'package:intl/intl.dart';
+import 'package:ptmate_client/_data/models.dart';
 import 'package:ptmate_client/_data/variables.dart';
 
 class HelperBill {
+  static bool _isSubscriptionActive(ModelDebit sub) {
+    return sub.pause.isEmpty &&
+        sub.status != "trialing" &&
+        sub.status != "unpaid" &&
+        sub.status != "canceled";
+  }
+
+  static bool _planMatches(List products, ModelDebit sub) {
+    return products.isEmpty ||
+        products.contains(sub.plan) ||
+        (sub.product.isNotEmpty && products.contains(sub.product));
+  }
+
+  /// Resolves the billing cycle window [start, end) containing [targetDate]
+  /// and the `done` count applicable to that window.
+  static ({DateTime start, DateTime end, int usedDone})
+      resolveCycleWindowForTarget(ModelDebit sub, DateTime targetDate) {
+    final int interval = sub.interval > 0 ? sub.interval : 1;
+
+    DateTime start;
+    DateTime end = sub.next;
+
+    if (sub.cycle == "month") {
+      start = DateTime(sub.next.year, sub.next.month - interval, sub.next.day,
+          sub.next.hour, sub.next.minute, sub.next.second);
+      while (!targetDate.isBefore(end)) {
+        start = end;
+        end = DateTime(end.year, end.month + interval, end.day, end.hour,
+            end.minute, end.second);
+      }
+    } else {
+      final int daysPerPeriod = sub.cycle == "fortnight" ? 14 : 7;
+      final Duration period = Duration(days: daysPerPeriod * interval);
+      start = sub.next.subtract(period);
+      while (!targetDate.isBefore(end)) {
+        start = end;
+        end = end.add(period);
+      }
+    }
+
+    // `sub.done` only applies to the current cycle ending at `sub.next`
+    final int usedDone = (end == sub.next) ? sub.done : 0;
+    return (start: start, end: end, usedDone: usedDone);
+  }
+
+  /// Evaluates group class booking eligibility for [clientId] on [targetDate].
+  /// Negative `total` means the member can book; `total >= 0` means blocked.
+  static ({int num, int sessions, int total}) evaluateGroupBooking({
+    required String clientId,
+    required DateTime targetDate,
+    required List allowedPlans,
+    String? excludeSessionId,
+    DateTime? now,
+  }) {
+    if (!GlobalData.space.limitBooking) {
+      return (num: -10000, sessions: 0, total: -10000);
+    }
+
+    final DateTime currentNow = now ?? DateTime.now();
+
+    // 1. Active Unlimited Group Subscription or active Trial
+    for (var sub in GlobalData.debits) {
+      final bool accountMatches =
+          sub.account.isEmpty || sub.account == clientId;
+      final bool isUnlimitedSub = sub.group &&
+          sub.sessions == 0 &&
+          _planMatches(allowedPlans, sub) &&
+          accountMatches &&
+          _isSubscriptionActive(sub);
+      final bool isActiveTrial = sub.id == "trial" &&
+          accountMatches &&
+          sub.pause.isEmpty &&
+          sub.next.isAfter(currentNow);
+
+      if (isUnlimitedSub || isActiveTrial) {
+        return (num: -10000, sessions: 0, total: -10000);
+      }
+    }
+
+    // 2. Paid/unpaid Group Session Credits (packs)
+    // Convention: done - paid (negative = available credits, positive = owed debt)
+    int packBalance = 0;
+    for (var pack in GlobalData.packs) {
+      final bool productAllowed =
+          allowedPlans.isEmpty || allowedPlans.contains(pack.product);
+      final bool accountMatches =
+          pack.account.isEmpty || pack.account == clientId;
+      final bool notExpired =
+          !pack.expires || pack.expiry.isAfter(currentNow);
+      if (pack.group && productAllowed && accountMatches && notExpired) {
+        packBalance += (pack.done - pack.paid);
+      }
+    }
+
+    // 3. Capped Group Subscriptions (sessions > 0) for targetDate's cycle window
+    int subAllowanceBeforeBookings = 0;
+    int maxBookedInWindow = 0;
+    for (var sub in GlobalData.debits) {
+      final bool accountMatches =
+          sub.account.isEmpty || sub.account == clientId;
+      if (sub.group &&
+          sub.sessions > 0 &&
+          _planMatches(allowedPlans, sub) &&
+          accountMatches &&
+          _isSubscriptionActive(sub)) {
+        final window = resolveCycleWindowForTarget(sub, targetDate);
+        int bookedInWindow = 0;
+        for (var s in GlobalData.sessions) {
+          if (s.id != excludeSessionId &&
+              s.type == "group" &&
+              !s.availability &&
+              s.clients.contains(clientId) &&
+              s.date.isAfter(currentNow) &&
+              !s.date.isBefore(window.start) &&
+              s.date.isBefore(window.end)) {
+            bookedInWindow += 1;
+          }
+        }
+        final int cycleAllowance =
+            (sub.sessions - window.usedDone).clamp(0, sub.sessions);
+        subAllowanceBeforeBookings += cycleAllowance;
+        if (bookedInWindow > maxBookedInWindow) {
+          maxBookedInWindow = bookedInWindow;
+        }
+      }
+    }
+
+    final int num = packBalance - subAllowanceBeforeBookings;
+    final int total = num + maxBookedInWindow;
+    return (num: num, sessions: maxBookedInWindow, total: total);
+  }
+
   static int getUnpaid(group, id, date, products) {
+    if (group == true) {
+      return evaluateGroupBooking(
+        clientId: id.toString(),
+        targetDate: date is DateTime ? date : DateTime.now(),
+        allowedPlans: products is List ? products : const [],
+      ).total;
+    }
+
     var number = 0;
     for (var item in GlobalData.packs) {
       if (products.length == 0 || products.contains(item.product)) {
@@ -11,41 +152,6 @@ class HelperBill {
             var tmp = item.done - item.paid;
             number += tmp;
           }
-        }
-      }
-    }
-    DateFormat df = DateFormat("MM/yyyy");
-    for (var sub in GlobalData.debits) {
-      if (products.length == 0 || products.contains(sub.plan)) {
-        var sessions = 0;
-        sessions = sub.sessions;
-        var tot = sessions;
-        if (sub.group &&
-            sessions > 0 &&
-            sub.status == "active" &&
-            sub.pause == "") {
-          for (var item in GlobalData.sessions) {
-            if ((item.type == "group" && group ||
-                    item.type == "pt" && !group) &&
-                df.format(DateTime.now()) == df.format(item.date)) {
-              tot -= 1;
-            }
-          }
-        }
-        if (tot > 0 && sub.group == group) {
-          number -= tot;
-        }
-      }
-    }
-    for (var sub in GlobalData.debits) {
-      if ((products.length == 0 || products.contains(sub.plan)) &&
-          sub.pause == "") {
-        var sessions = 0;
-        sessions = sub.sessions;
-        if (sub.group &&
-            sessions == 0 &&
-            (sub.account == "" || sub.account == id)) {
-          number = 0;
         }
       }
     }

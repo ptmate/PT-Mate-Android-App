@@ -8,6 +8,7 @@ import 'package:ptmate_client/_data/variables.dart';
 import 'package:ptmate_client/components/titleback.dart';
 import 'package:ptmate_client/components/button-primary.dart';
 import 'package:ptmate_client/components/button-tertiary.dart';
+import 'package:ptmate_client/components/promo-box.dart';
 import 'package:ptmate_client/account/index.dart';
 import 'package:ptmate_client/main.dart';
 
@@ -46,6 +47,8 @@ class _NewDebitPageState extends State<NewDebitPage> {
   ModelProduct current = ModelProduct("", "", "", "", 0, 1, "", 0, 0, "", 0, "", "", -1);
   ModelClient currentc = ModelClient("", "", "", "", "", "", false, "");
   String account = "";
+  PromoData? promo;
+  String promoProductId = "";
 
 
   @override
@@ -385,6 +388,7 @@ class _NewDebitPageState extends State<NewDebitPage> {
                   _renderDate(),
                   Container(height: 10),
                   _renderPrice(),
+                  _renderPromo(),
                   Container(height: 20),
                   _renderCard(),
 
@@ -495,6 +499,27 @@ class _NewDebitPageState extends State<NewDebitPage> {
     }
   }
 
+
+  // Discount code
+  _renderPromo() {
+    if(product == "Please select" || current.price == 0) {
+      return Container();
+    }
+    if(promoProductId != current.id) {
+      promo = null;
+      promoProductId = current.id;
+    }
+    return Container(
+      margin: EdgeInsets.only(top: 20),
+      child: PromoBox(
+        key: ValueKey(current.id),
+        price: current.price,
+        onChanged: (data) {
+          promo = data;
+        },
+      ),
+    );
+  }
 
   _renderCard() {
     if(product != "Please select") {
@@ -836,6 +861,7 @@ class _NewDebitPageState extends State<NewDebitPage> {
         "uid": GlobalData.space.id,
         "stock": stock,
         "count": current.interval,
+        ...PromoData.params(promo),
       },
     );
 
@@ -920,6 +946,7 @@ class _NewDebitPageState extends State<NewDebitPage> {
               "uid": GlobalData.space.id,
               "stock": stock,
               "count": current.interval,
+              ...PromoData.params(promo),
             },
           );
         } else if(GlobalData.space.billing[0] == "" && GlobalData.space.billing[1] == "") {
@@ -953,6 +980,7 @@ class _NewDebitPageState extends State<NewDebitPage> {
               "uid": GlobalData.space.id,
               "stock": stock,
               "count": current.interval,
+              ...PromoData.params(promo),
             },
           );
         }

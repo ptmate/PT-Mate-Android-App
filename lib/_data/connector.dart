@@ -567,6 +567,7 @@ class Connector {
                     (sub["done11"] is int ? sub["done11"] : 0),
                     (sub["pause"]?.toString() ?? ""),
                     (sub["plan"]?.toString() ?? ""),
+                    (sub["product"]?.toString() ?? ""),
                   ));
                 }
               } catch (e) {
