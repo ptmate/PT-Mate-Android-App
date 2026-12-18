@@ -1262,16 +1262,12 @@ class _SessionPageState extends State<SessionPage> {
       }
     }
 
-    if (item.desc != "" ||
-        (item.trainer != GlobalData.space.name && item.trainer != "Trainer")) {
+    // Always show who is coaching, including when it's the business owner
+    if (item.desc != "" || HelperCal.hasTrainer(item)) {
       var text = item.desc;
-      if (item.desc != "" &&
-          item.trainer != GlobalData.space.name &&
-          item.trainer != "Trainer") {
+      if (item.desc != "" && HelperCal.hasTrainer(item)) {
         text = item.desc + " - with " + item.trainer;
-      } else if (item.desc == "" &&
-          item.trainer != GlobalData.space.name &&
-          item.trainer != "Trainer") {
+      } else if (item.desc == "") {
         text = "With " + item.trainer;
       }
       items.add(Container(

@@ -423,16 +423,8 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   getSessionInfo(item) {
-    var label = DateFormat("HH:mm").format(item.date) +
-        " h\n" +
-        HelperCal.getDuration(item.duration, "hours");
-    if (item.locationName != "") {
-      label = DateFormat("HH:mm").format(item.date) +
-          " h - " +
-          HelperCal.getDuration(item.duration, "hours") +
-          "\n" +
-          item.locationName;
-    }
+    var label =
+        HelperCal.getClassInfo(DateFormat("HH:mm").format(item.date), item);
     if (item.availability && item.name != "1:1 availability") {
       label = item.name +
           "\n" +

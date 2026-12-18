@@ -561,16 +561,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   getSessionInfo2(dt, item) {
-    var label = HelperCal.getSpecialDate(item.date) +
-        " h\n" +
-        HelperCal.getDuration(item.duration, "hours");
-    if (item.locationName != "") {
-      label = HelperCal.getSpecialDate(item.date) +
-          " h - " +
-          HelperCal.getDuration(item.duration, "hours") +
-          "\n" +
-          item.locationName;
-    }
+    var label =
+        HelperCal.getClassInfo(HelperCal.getSpecialDate(item.date), item);
     if (item.availability && item.name != "1:1 availability") {
       label = item.name +
           "\n" +

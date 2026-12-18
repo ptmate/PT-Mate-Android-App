@@ -7,6 +7,33 @@ import 'package:ptmate_client/_data/variables.dart';
 
 class HelperCal {
 
+  // Whether a session has a real trainer name to show. "Trainer" is the
+  // placeholder the connector uses when the session has no trainerName.
+  static bool hasTrainer(item) {
+    return item.trainer != "" && item.trainer != "Trainer";
+  }
+
+  // Second line of a class cell: "<time> h - <duration>" then who is coaching
+  // and the location. Trainer goes first so a long location name is what
+  // gets cut off.
+  static String getClassInfo(String time, item) {
+    List<String> parts = [];
+    if (item.type == "group" && hasTrainer(item)) {
+      parts.add("with " + item.trainer);
+    }
+    if (item.locationName != "") {
+      parts.add(item.locationName);
+    }
+    if (parts.isEmpty) {
+      return time + " h\n" + getDuration(item.duration, "hours");
+    }
+    return time +
+        " h - " +
+        getDuration(item.duration, "hours") +
+        "\n" +
+        parts.join(" · ");
+  }
+
   static String getSpecialDate(date) {
     DateFormat dateTime = DateFormat("EEE, d MMM HH:mm");
     DateFormat time = DateFormat("HH:mm");
