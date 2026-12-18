@@ -440,7 +440,7 @@ class _MainPageState extends State<MainPage> with TickerProviderStateMixin {
   updateData() {
     if (this.mounted && _active) {
       if (GlobalUser.phone == "") {
-        GlobalUser.email = FirebaseAuth.instance.currentUser!.email!;
+        GlobalUser.email = FirebaseAuth.instance.currentUser!.email ?? "";
         if (GlobalUser.name == "incomplete") {
           _gotoSetup();
         } else {
@@ -704,7 +704,7 @@ class _MainPageState extends State<MainPage> with TickerProviderStateMixin {
     );*/
     if (FirebaseAuth.instance.currentUser != null) {
       GlobalUser.uid = FirebaseAuth.instance.currentUser!.uid;
-      GlobalUser.email = FirebaseAuth.instance.currentUser!.email!;
+      GlobalUser.email = FirebaseAuth.instance.currentUser!.email ?? "";
 
       print("=======${GlobalUser.uid}========");
       // if (kDebugMode) {

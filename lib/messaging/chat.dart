@@ -244,7 +244,11 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
               _getCenter(),
-              Container(
+              // SafeArea keeps the input above the Android gesture/3-button
+              // nav bar (edge-to-edge is enforced on targetSdk 35+).
+              SafeArea(
+                top: false,
+                child: Container(
                   color: AppColors.bgColor,
                   padding: EdgeInsets.fromLTRB(10, 0, 10, 0),
                   height: 60,
@@ -295,7 +299,7 @@ class _ChatPageState extends State<ChatPage> {
                                 height: 45),
                           ))
                     ],
-                  ))
+                  )))
             ],
           ),
         ),

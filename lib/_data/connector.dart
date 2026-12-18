@@ -46,6 +46,48 @@ import 'package:ptmate_client/training/plan.dart';
 import 'package:ptmate_client/training/program.dart';
 
 class Connector {
+  // Tolerant parsers (ported from the business app). Payment/invoice records
+  // are written by the business app, Stripe webhooks and older app versions,
+  // so field types vary; one bad record must not wipe the whole list.
+  static double parseDouble(dynamic value, [double defaultValue = 0.0]) {
+    if (value == null) return defaultValue;
+    if (value is num) return value.toDouble();
+    if (value is String) {
+      final parsed = double.tryParse(value.trim());
+      if (parsed != null) return parsed;
+    }
+    return defaultValue;
+  }
+
+  static DateTime parseTimestampToDateTime(dynamic value,
+      [DateTime? fallback]) {
+    final defaultFallback =
+        fallback ?? GlobalUI.dateTime.parse("01/01/1900 00:00");
+    if (value == null) return defaultFallback;
+    if (value is DateTime) return value;
+    if (value is String) {
+      final str = value.trim();
+      if (str.isEmpty) return defaultFallback;
+      if (str.contains("/")) {
+        try {
+          return GlobalUI.dateTime.parse(str);
+        } catch (_) {
+          try {
+            return DateFormat("dd/MM/yyyy HH:mm:ss").parse(str);
+          } catch (_) {
+            return defaultFallback;
+          }
+        }
+      }
+    }
+    final numValue = parseDouble(value, -1).toInt();
+    if (numValue <= 0) return defaultFallback;
+    if (numValue > 100000000000) {
+      return DateTime.fromMillisecondsSinceEpoch(numValue);
+    }
+    return DateTime.fromMillisecondsSinceEpoch(numValue * 1000);
+  }
+
   static DateTime parseCommentDate(dynamic raw) {
     if (raw == null) return DateTime.now();
     num? n = (raw is num) ? raw : num.tryParse(raw.toString());
@@ -95,10 +137,25 @@ class Connector {
                 (data["avatar"] is String ? data["avatar"] : "");
           }
 
-          if (data["trainers"] != null) {
-            GlobalUser.spaces = data["trainers"].length;
-            data["trainers"].forEach((index, trainer) =>
-                ({getSpace(trainer["trainer"], trainer["client"])}));
+          if (data["trainers"] is Map) {
+            // Only count well-formed links; a malformed entry (left behind by
+            // duplicate accounts / reconnects) used to break startup.
+            final links = <List<String>>[];
+            (data["trainers"] as Map).forEach((index, trainer) {
+              if (trainer is Map) {
+                final sid = (trainer["trainer"] is String &&
+                        trainer["trainer"] != "")
+                    ? trainer["trainer"] as String
+                    : index.toString();
+                final cid =
+                    (trainer["client"] is String ? trainer["client"] : "");
+                links.add([sid, cid]);
+              }
+            });
+            GlobalUser.spaces = links.length;
+            for (final l in links) {
+              getSpace(l[0], l[1]);
+            }
           }
         }
       } else {
@@ -238,9 +295,18 @@ class Connector {
           LoginRegisterPage.appState.updateData();
           AccountPage.appState.updateData();
         }
+      } else if (!_missingSpaces.contains(id)) {
+        // Linked space no longer exists: still count it as "loaded" so the
+        // startup counter can complete instead of hanging on the splash.
+        _missingSpaces.add(id);
+        print("getSpace: space $id not found for client $client");
+        MainPage.appState.updateSpaces();
+        LoginLoginPage.appState.updateSpaces();
       }
     });
   }
+
+  static final Set<String> _missingSpaces = {};
 
   // Space staff
 
@@ -2654,47 +2720,41 @@ class Connector {
     ref.onValue.listen((snapshot) {
       if (snapshot.snapshot.value != null) {
         Map data = snapshot.snapshot.value as Map;
-        GlobalData.payments = [];
-        DateTime date = GlobalUI.dateTime.parse("01/01/1900 00:00");
-        double amount = 0;
-        bool add = true;
-        DateTime refund = GlobalUI.dateTime.parse("01/01/1900 00:00");
-        String desc = "";
+        final List<ModelPayment> list = [];
+        final seen = <String>{};
 
-        data.forEach((index, data) => ({
-              add = true,
-              refund = GlobalUI.dateTime.parse("01/01/1900 00:00"),
-              for (var pay in GlobalData.payments)
-                {
-                  if (pay.id == index) {add = false}
-                },
-              date = GlobalUI.dateTime.parse(data["date"]),
-              if (data["timestamp"] != null)
-                {
-                  date = DateTime.fromMillisecondsSinceEpoch(
-                      (data["timestamp"] * 1000).toInt())
-                },
-              if (data["refund"] != null && data["refund"] != 0)
-                {
-                  refund = DateTime.fromMillisecondsSinceEpoch(
-                      (data["refund"] * 1000).toInt())
-                },
-              amount = data["amount"].toDouble(),
-              if (data["client"] == GlobalData.space.client && add)
-                {
-                  GlobalData.payments.add(ModelPayment(
-                      index,
-                      (data["name"] is String ? data["name"] : ""),
-                      (data["type"] is String ? data["type"] : ""),
-                      (data["last4"] is String ? data["last4"] : ""),
-                      date,
-                      amount,
-                      (data["receipt"] is String ? data["receipt"] : ""),
-                      "",
-                      (data["desc"] is String ? data["desc"] : ""),
-                      refund))
-                }
-            }));
+        // Parse each record on its own: previously a single record with an
+        // unexpected field (e.g. refund == "" or a missing date) threw inside
+        // forEach and left every client with "No payments yet".
+        data.forEach((index, raw) {
+          try {
+            if (raw is! Map) return;
+            if (raw["client"] != GlobalData.space.client) return;
+            if (!seen.add(index.toString())) return;
+            final date =
+                parseTimestampToDateTime(raw["timestamp"] ?? raw["date"]);
+            var refund = GlobalUI.dateTime.parse("01/01/1900 00:00");
+            if (raw["refund"] != null &&
+                raw["refund"] != 0 &&
+                raw["refund"] != "") {
+              refund = parseTimestampToDateTime(raw["refund"]);
+            }
+            list.add(ModelPayment(
+                index.toString(),
+                (raw["name"] is String ? raw["name"] : ""),
+                (raw["type"] is String ? raw["type"] : ""),
+                (raw["last4"] is String ? raw["last4"] : ""),
+                date,
+                parseDouble(raw["amount"]),
+                (raw["receipt"] is String ? raw["receipt"] : ""),
+                "",
+                (raw["desc"] is String ? raw["desc"] : ""),
+                refund));
+          } catch (e) {
+            print("getPayments: skipped record $index: $e");
+          }
+        });
+        GlobalData.payments = list;
 
         GlobalData.payments.sort((a, b) => b.date.compareTo(a.date));
         ConnectPage.appState.updateData();
@@ -2718,42 +2778,31 @@ class Connector {
     ref.onValue.listen((snapshot) {
       if (snapshot.snapshot.value != null) {
         Map data = snapshot.snapshot.value as Map;
-        GlobalData.invoices = [];
-        DateTime date = GlobalUI.dateTime.parse("01/01/1900 00:00");
-        DateTime due = GlobalUI.dateTime.parse("01/01/1900 00:00");
-        double price = 0;
-        double gst = 0;
-        bool add = true;
+        final List<ModelInvoice> list = [];
+        final seen = <String>{};
 
-        data.forEach((index, data) => ({
-              add = true,
-              gst = 0,
-              for (var inv in GlobalData.invoices)
-                {
-                  if (inv.id == index) {add = false}
-                },
-              date = DateTime.fromMillisecondsSinceEpoch(
-                  ((int.tryParse(data["date"].toString()) ?? 0) * 1000).toInt()),
-              due = DateTime.fromMillisecondsSinceEpoch(
-                  (data["due"] * 1000).toInt()),
-              price = data["price"].toDouble(),
-              if (data["gst"] != null) {gst = data["gst"].toDouble()},
-              if (data["client"] == GlobalData.space.client && add)
-                {
-                  GlobalData.invoices.add(ModelInvoice(
-                      index,
-                      (data["number"] is String ? data["number"] : ""),
-                      (data["client"] is String ? data["client"] : ""),
-                      (data["product"] is String ? data["product"] : ""),
-                      price,
-                      gst,
-                      date,
-                      due,
-                      (data["status"] is String ? data["status"] : ""),
-                      (data["notes"] is String ? data["notes"] : ""),
-                      (data["account"] is String ? data["account"] : "")))
-                }
-            }));
+        data.forEach((index, raw) {
+          try {
+            if (raw is! Map) return;
+            if (raw["client"] != GlobalData.space.client) return;
+            if (!seen.add(index.toString())) return;
+            list.add(ModelInvoice(
+                index.toString(),
+                (raw["number"] is String ? raw["number"] : ""),
+                (raw["client"] is String ? raw["client"] : ""),
+                (raw["product"] is String ? raw["product"] : ""),
+                parseDouble(raw["price"]),
+                parseDouble(raw["gst"]),
+                parseTimestampToDateTime(raw["timestamp"] ?? raw["date"]),
+                parseTimestampToDateTime(raw["due"]),
+                (raw["status"] is String ? raw["status"] : ""),
+                (raw["notes"] is String ? raw["notes"] : ""),
+                (raw["account"] is String ? raw["account"] : "")));
+          } catch (e) {
+            print("getInvoices: skipped record $index: $e");
+          }
+        });
+        GlobalData.invoices = list;
 
         GlobalData.invoices.sort((a, b) => b.date.compareTo(a.date));
         ConnectPage.appState.updateData();
