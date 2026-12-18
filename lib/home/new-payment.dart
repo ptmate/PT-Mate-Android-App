@@ -11,6 +11,7 @@ import 'package:ptmate_client/components/titleback.dart';
 import 'package:ptmate_client/components/button-primary.dart';
 import 'package:ptmate_client/components/button-tertiary.dart';
 import 'package:ptmate_client/components/empty.dart';
+import 'package:ptmate_client/components/promo-box.dart';
 import 'package:ptmate_client/home/index.dart';
 import 'package:ptmate_client/account/index.dart';
 import 'package:ptmate_client/account/product.dart';
@@ -58,6 +59,8 @@ class _NewPaymentPageState extends State<NewPaymentPage> {
   int ppaid11 = 0;
   String account = "";
   String invoice = "";
+  PromoData? promo;
+  String promoProductId = "";
 
   @override
   void initState() {
@@ -472,6 +475,7 @@ class _NewPaymentPageState extends State<NewPaymentPage> {
                 renderDetails(),
                 Container(height: 30),
                 _renderPrice(),
+                _renderPromo(),
                 Container(height: 30),
                 _renderCard(),
                 _renderEmpty(),
@@ -613,6 +617,27 @@ class _NewPaymentPageState extends State<NewPaymentPage> {
     } else {
       return Container();
     }
+  }
+
+  // Discount code (products only, not invoices)
+  _renderPromo() {
+    if (product == "Please select" || current.price == 0 || invoice != "") {
+      return Container();
+    }
+    if (promoProductId != current.id) {
+      promo = null;
+      promoProductId = current.id;
+    }
+    return Container(
+      margin: EdgeInsets.only(top: 20),
+      child: PromoBox(
+        key: ValueKey(current.id),
+        price: current.price,
+        onChanged: (data) {
+          promo = data;
+        },
+      ),
+    );
   }
 
   _renderCard() {
@@ -1057,7 +1082,8 @@ class _NewPaymentPageState extends State<NewPaymentPage> {
           "product": current.id,
           "stock": stock,
           "desc": current.desc,
-          "payer": GlobalUser.uid
+          "payer": GlobalUser.uid,
+          ...PromoData.params(promo),
         },
       );
 
@@ -1172,7 +1198,8 @@ class _NewPaymentPageState extends State<NewPaymentPage> {
               "product": current.id,
               "stock": stock,
               "desc": current.desc,
-              "payer": GlobalUser.uid
+              "payer": GlobalUser.uid,
+          ...PromoData.params(promo),
             },
           );
         } else if (GlobalData.space.customer == "" &&
@@ -1216,7 +1243,8 @@ class _NewPaymentPageState extends State<NewPaymentPage> {
               "product": current.id,
               "stock": stock,
               "desc": current.desc,
-              "payer": GlobalUser.uid
+              "payer": GlobalUser.uid,
+          ...PromoData.params(promo),
             },
           );
         }

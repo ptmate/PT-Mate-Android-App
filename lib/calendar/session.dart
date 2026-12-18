@@ -568,6 +568,7 @@ class _SessionPageState extends State<SessionPage> {
               (sub["done11"] is int ? sub["done11"] : 0),
               (sub["pause"] is String ? sub["pause"] : ""),
               (sub["plan"] is String ? sub["plan"] : ""),
+              (sub["product"] is String ? sub["product"] : ""),
             ));
           } catch (e) {
             FirebaseSender.addBookingLog("new_splash_loading_membership_screen",
@@ -622,58 +623,17 @@ class _SessionPageState extends State<SessionPage> {
           "memberships": item.memberships
         });
         // Check sessions
-        if (!item.availability) {
-          num = HelperBill.getUnpaid(true, client, item.date, item.memberships);
-          for (var deb in GlobalData.debits) {
-            if ((item.memberships.length == 0 ||
-                    item.memberships.contains(deb.plan)) &&
-                deb.pause == "") {
-              if (deb.sessions == 0 &&
-                  deb.group &&
-                  (deb.account == "" || deb.account == client) &&
-                  deb.status != "trialing" &&
-                  deb.status != "unpaid") {
-                num = -10000;
-              }
-              if (deb.id == "trial" && deb.next.isAfter(DateTime.now())) {
-                num = -10000;
-              }
-            }
-          }
-        }
-
         var limit = GlobalData.space.limitBooking;
-        if (!limit) {
-          num = -10000;
-        }
-
-        var endDate = DateTime.now().add(Duration(days: 7));
-        for (var deb in GlobalData.debits) {
-          if ((item.memberships.length == 0 ||
-                  item.memberships.contains(deb.plan)) &&
-              deb.pause == "") {
-            if (deb.sessions != 0 &&
-                deb.group &&
-                (deb.account == "" || deb.account == client) &&
-                deb.status != "trialing" &&
-                deb.status != "unpaid") {
-              endDate = deb.next;
-            }
-          }
-        }
-        for (var session in GlobalData.sessions) {
-          if (session.memberships.length == 0) {
-            if (session.clients.contains(GlobalData.space.client) &&
-                session.id != item.id &&
-                session.date.isAfter(DateTime.now()) &&
-                session.date.isBefore(endDate)) {
-              sessions += 1;
-            }
-          }
-        }
-
-        if (num != -10000) {
-          total = num + sessions;
+        if (!item.availability && limit) {
+          final eval = HelperBill.evaluateGroupBooking(
+            clientId: client.toString(),
+            targetDate: item.date,
+            allowedPlans: item.memberships,
+            excludeSessionId: item.id,
+          );
+          num = eval.num;
+          sessions = eval.sessions;
+          total = eval.total;
         }
 
         var title1 = "class";
@@ -903,7 +863,7 @@ class _SessionPageState extends State<SessionPage> {
         int num =
             HelperBill.getUnpaid(true, client, item.date, item.memberships);
         var limit = GlobalData.space.limitBooking;
-        if ((num > 0 || (num == 0 && GlobalData.debits.length == 0)) && limit) {
+        if (num >= 0 && limit) {
           // Do nothing
         } else {
           // Book in

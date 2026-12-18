@@ -599,6 +599,7 @@ class ModelDebit {
   int done11;
   String pause;
   String plan;
+  String product;
 
   ModelDebit(
       this.id,
@@ -616,7 +617,8 @@ class ModelDebit {
       this.done,
       this.done11,
       this.pause,
-      this.plan);
+      this.plan,
+      [this.product = ""]);
 }
 
 // Assessment
